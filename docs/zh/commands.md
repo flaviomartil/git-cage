@@ -138,9 +138,9 @@ cage run --wait --plain -- git status --short --branch
 
 ## 用 Git 和 Cage 比较两个补丁
 
-本小教程只需要 Git、Cage 和你的 Shell：不需要任何 Agent 账号、网络访问或不安全的批准开关。下面的示例使用 Bash；在 PowerShell 上，任务命令请使用 Git Bash 的 `sh -c`，文件编辑请使用 `Add-Content`（见文末说明）。
+本示例只需 Git、Cage 和 Shell，不需要助手账号或网络访问。
 
-先在一次可丢弃的仓库中创建一个首次提交（如果 Git 没有配置 `user.name` 和 `user.email`，请先设置）。
+在临时仓库中创建初始提交（如未配置 `user.name` 和 `user.email`，请先设置）：
 
 ```sh
 git init demo
@@ -150,53 +150,67 @@ git add README.md
 git commit -m "initial"
 ```
 
-两个任务修改同一个已跟踪文件。每任务在 `README.md` 中追加不同的一行，并且每个任务只编辑自己的 worktree；主 checkout 保持不变。
+在 PowerShell 中，将 `echo base > README.md` 替换为 `Set-Content README.md base`。
+
+运行两个任务，分别向 `README.md` 追加不同内容。两个任务各自修改独立的工作树，主工作区保持不变：
 
 ```sh
+# Bash
 cage run --name patch-a --wait --plain -- sh -c "echo patch-a >> README.md"
 cage run --name patch-b --wait --plain -- sh -c "echo patch-b >> README.md"
 ```
 
-`cage compare` 只读读取两个任务的工作树，不改动它们。值得一看的一点：两个任务修改了同一个已跟踪文件，因此输出会把 `README.md` 归入 `Modified in both: README.md [different]`，diff 对比两个任务的版本（`-patch-a` 与 `+patch-b`），尽管每个任务单独只追加一行。
+```powershell
+# PowerShell
+cage run --name patch-a --wait --plain -- powershell.exe -NoProfile -Command "Add-Content README.md patch-a"
+cage run --name patch-b --wait --plain -- powershell.exe -NoProfile -Command "Add-Content README.md patch-b"
+```
+
+以只读方式对比两个工作树。`README.md` 会列在 `Modified in both:` 下并标记为 `README.md [different]`，diff 对比 `-patch-a` 与 `+patch-b`：
 
 ```sh
 cage compare patch-a patch-b
 ```
 
-在任务上用 `cage verify` 运行一次本地检查。检查命令在任务工作树中执行。
+在 `patch-a` 工作树中运行验收命令：
 
 ```sh
 cage verify patch-a --cmd "git diff --check"
 ```
 
-检查通过。再修改该任务工作树中已被校验的文件（在主 checkout 中操作）：
+从主工作区再次修改 `patch-a` 工作树中的 `README.md`，然后用 `cage list` 查看状态：
 
 ```sh
+# Bash
 echo patch-a-2 >> .cage/worktrees/patch-a/README.md
-```
-
-`cage list` 会把已保存结果标记为 stale。
-
-```sh
 cage list
 ```
 
-`patch-a` 显示 `STALE`，因为其工作树不再匹配验证快照；`patch-b` 仍显示 `-`，因为它没有配置检查。重新运行检查以刷新快照（保存的命令和超时会被复用）。
+```powershell
+# PowerShell
+Add-Content .cage\worktrees\patch-a\README.md patch-a-2
+cage list
+```
+
+`patch-a` 会变为 `STALE`（工作树在验收后发生改动），`patch-b` 仍显示 `-`。不带 `--cmd` 重新运行 `cage verify`，即可复用已保存的验收命令并刷新为 `PASS`：
 
 ```sh
 cage verify patch-a
 ```
 
-预览清理，然后只移除命名的任务。任务的编辑在各自工作树中未提交，因此普通 clean 预览会显示 `dirty=yes` 并给出阻塞提示；`--force` 才是会丢弃这些编辑（它们只存在于一次性工作树）并移除指定任务的那一步。
+先预览清理结果：
 
 ```sh
 cage clean --id patch-a --dry-run
 cage clean --id patch-b --dry-run
+```
+
+由于两个工作树都有未提交的改动，预览会显示 `dirty=yes` 并阻止清理。确认预览结果且可以丢弃这些未提交改动后，再使用 `--force` 清理示例任务：
+
+```sh
 cage clean --id patch-a --force
 cage clean --id patch-b --force
 ```
-
-Shell 差异：以上示例使用 Bash。PowerShell 下请使用 Git Bash 的 `sh -c "echo patch-a >> README.md"` 运行任务命令，用 `Add-Content .cage\worktrees\patch-a\README.md patch-a-2` 修改文件；`echo base > README.md` 改用 `Set-Content README.md "base"`。
 
 ## 合并前重新验收
 

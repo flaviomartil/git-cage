@@ -138,9 +138,9 @@ Clean one task by ID, or all tasks when omitted. `--dry-run` is a read-only prev
 
 ## Compare two patches with Git and Cage
 
-This walkthrough needs only Git, Cage and your shell: no agent account, network access or unsafe approval flags. The examples use Bash; on PowerShell use Git Bash's `sh -c` for the task commands and `Add-Content` for the file edit noted at the end.
+This walkthrough uses only Git, Cage, and your shell (no agent account or network access).
 
-Start in a disposable repository with a first commit (set `user.name` and `user.email` first if Git does not have them configured).
+Create a disposable repository with an initial commit (configure `user.name` and `user.email` first if unset):
 
 ```sh
 git init demo
@@ -150,53 +150,67 @@ git add README.md
 git commit -m "initial"
 ```
 
-Two tasks edit the same tracked file. Each task appends a different line to `README.md`, and the tasks edit their own worktrees; the main checkout is unchanged.
+On PowerShell, replace `echo base > README.md` with `Set-Content README.md base`.
+
+Run two tasks that each append a different line to `README.md`. Each task edits its own worktree while the main checkout stays unchanged:
 
 ```sh
+# Bash
 cage run --name patch-a --wait --plain -- sh -c "echo patch-a >> README.md"
 cage run --name patch-b --wait --plain -- sh -c "echo patch-b >> README.md"
 ```
 
-`cage compare` reads the two task worktrees without changing either of them. One concrete thing to look for: both tasks modify the same tracked file, so the output groups `README.md` under `Modified in both: README.md [different]`, and the diff contrasts the two task versions (`-patch-a` and `+patch-b`) even though each task alone only appends one line.
+```powershell
+# PowerShell
+cage run --name patch-a --wait --plain -- powershell.exe -NoProfile -Command "Add-Content README.md patch-a"
+cage run --name patch-b --wait --plain -- powershell.exe -NoProfile -Command "Add-Content README.md patch-b"
+```
+
+Compare the two worktrees without modifying them. `README.md` appears under `Modified in both:` as `README.md [different]`, and the diff shows `-patch-a` against `+patch-b`:
 
 ```sh
 cage compare patch-a patch-b
 ```
 
-Run a local check on one task with `cage verify`. The check command runs in the task worktree.
+Run a verification check in `patch-a`:
 
 ```sh
 cage verify patch-a --cmd "git diff --check"
 ```
 
-The check passes. Edit the verified file in that task's worktree again, from the main checkout:
+Edit `README.md` in the `patch-a` worktree from the main checkout, then check status with `cage list`:
 
 ```sh
+# Bash
 echo patch-a-2 >> .cage/worktrees/patch-a/README.md
-```
-
-`cage list` now shows the saved result as stale.
-
-```sh
 cage list
 ```
 
-`patch-a` shows `STALE` because its worktree no longer matches the verified snapshot; `patch-b` still shows `-` because it has no check. Re-run the check to refresh the snapshot (the saved command and timeout are reused).
+```powershell
+# PowerShell
+Add-Content .cage\worktrees\patch-a\README.md patch-a-2
+cage list
+```
+
+`patch-a` now shows `STALE` because its worktree changed after verification (`patch-b` still shows `-`). Re-run `cage verify` without `--cmd` to reuse the saved command and refresh `PASS`:
 
 ```sh
 cage verify patch-a
 ```
 
-Preview cleanup, then remove only the named example tasks. The task edits are uncommitted in their worktrees, so a plain clean preview reports `dirty=yes` and a blocker; `--force` is the step that discards the edits (they exist only in the disposable worktrees) and removes the named task.
+Preview cleanup first:
 
 ```sh
 cage clean --id patch-a --dry-run
 cage clean --id patch-b --dry-run
+```
+
+Because both worktrees have uncommitted edits, the preview reports `dirty=yes` and blocks removal. Once you have reviewed the preview and are ready to discard those uncommitted edits, force-clean the example tasks:
+
+```sh
 cage clean --id patch-a --force
 cage clean --id patch-b --force
 ```
-
-Shell differences: Bash is used above. On PowerShell, use Git Bash's `sh -c "echo patch-a >> README.md"` for the task commands, and `Add-Content .cage\worktrees\patch-a\README.md patch-a-2` for the edit; replace `echo base > README.md` with `Set-Content README.md "base"`.
 
 ## Recheck a task before merging
 
